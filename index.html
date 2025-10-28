@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Лабиринт с джойстиком</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: linear-gradient(to bottom, #87CEEB 0%, #AEDFFF 100%);
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas {
+    display: block;
+    position: fixed;
+    top:0;
+    left:0;
+    width: 100vw !important;
+    height: 100vh !important;
+    background: transparent;
+    z-index: 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #joystick {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 120px;
+    height: 120px;
+    background: rgba(0,0,0,0.15);
+    border-radius: 50%;
+    touch-action: none;
+    z-index: 10;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 0 15px rgba(0,0,0,0.25);
+    transition: background 0.3s ease;
+  }
+  #joystick:active {
+    background: rgba(0,0,0,0.3);
+  }
+  #knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 60px;
+    height: 60px;
+    background: rgba(255, 69, 58, 0.8);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 10px rgba(255, 69, 58, 0.6);
+    transition: background 0.3s ease;
+  }
+  #message {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw; height: 100vh;
+    display: flex; justify-content: center; align-items: center;
+    background: rgba(0,0,0,0.85);
+    color: #FF3B30;
+    font-size: 54px;
+    font-weight: 900;
+    text-align: center;
+    z-index: 1000;
+    visibility: hidden;
+    padding: 20px;
+    line-height: 1.2;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+<div id="message">Молодец, ты прошла игру!<br>Создатель : @PentestMajesty.<br>По всем вопросам и пожеланиям писать лично мне!</div>
+<canvas id="game"></canvas>
+<div id="joystick" aria-label="Виртуальный джойстик" role="application" tabindex="0">
+  <div id="knob"></div>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const messageDiv = document.getElementById('message');
+  const joystick = document.getElementById('joystick');
+  const knob = document.getElementById('knob');
+
+  let width, height;
+
+  function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.scale(dpr, dpr);
+  }
+  resize();
+
+  const mazeWidth = 25;
+  const mazeHeight = 25;
+  const blockSize = Math.min(window.innerWidth, window.innerHeight) / mazeWidth;
+  let maze = [];
+  for(let y=0; y<mazeHeight; y++) {
+    maze[y] = [];
+    for(let x=0; x<mazeWidth; x++) {
+      maze[y][x] = 1;
+    }
+  }
+
+  const DX = [1,0,-1,0];
+  const DY = [0,1,0,-1];
+
+  function valid(nx, ny){
+    return nx>0 && ny>0 && nx<mazeWidth-1 && ny<mazeHeight-1;
+  }
+  function carve(x, y){
+    maze[y][x] = 0;
+    let dirs = [0,1,2,3].sort(() => Math.random() - 0.5);
+    for(let d of dirs){
+      let nx = x + DX[d]*2;
+      let ny = y + DY[d]*2;
+      if(valid(nx, ny) && maze[ny][nx] ===1){
+        maze[y+DY[d]][x+DX[d]]=0;
+        carve(nx, ny);
+      }
+    }
+  }
+  carve(1,1);
+  maze[mazeHeight-2][mazeWidth-2]=0;
+
+  let player = {x:1, y:1, dx:0, dy:0};
+  let ongoing = false;
+  let startX, startY;
+
+  joystick.addEventListener('touchstart', e => {
+    e.preventDefault();
+    ongoing=true;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+  }, {passive:false});
+  joystick.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if(!ongoing) return;
+    let moveX = e.touches[0].clientX;
+    let moveY = e.touches[0].clientY;
+    let dx = moveX - startX;
+    let dy = moveY - startY;
+    let dist = Math.hypot(dx, dy);
+    if(dist>50){
+      dx = dx/dist * 50;
+      dy = dy/dist * 50;
+    }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    if(Math.abs(dx)>Math.abs(dy)){
+      player.dx = dx>0 ? 1 : -1;
+      player.dy = 0;
+    }else{
+      player.dy = dy>0 ? 1 : -1;
+      player.dx = 0;
+    }
+  }, {passive:false});
+
+  joystick.addEventListener('touchend', e => {
+    e.preventDefault();
+    ongoing=false;
+    knob.style.transform = `translate(0,0)`;
+    player.dx=0;
+    player.dy=0;
+  }, {passive:false});
+
+  let pulse=0;
+  function draw(){
+    ctx.clearRect(0, 0, width, height);
+
+    // Градиент неба
+    let skyGradient=ctx.createLinearGradient(0,0,0,height);
+    skyGradient.addColorStop(0, '#87CEEB');
+    skyGradient.addColorStop(1, '#AEDFFF');
+    ctx.fillStyle=skyGradient;
+    ctx.fillRect(0,0,width,height);
+
+    // Солнце с анимацией
+    let sunRadius=40 + 4 * Math.sin(pulse * 2);
+    ctx.beginPath();
+    ctx.arc(width - 80, 80, sunRadius, 0, Math.PI*2);
+    let sunGradient=ctx.createRadialGradient(width-80,80,sunRadius*0.3,width-80,80,sunRadius);
+    sunGradient.addColorStop(0, '#FFFACD');
+    sunGradient.addColorStop(1, '#FFD700');
+    ctx.fillStyle=sunGradient;
+    ctx.shadowColor='rgba(255, 215, 0, 0.6)';
+    ctx.shadowBlur=15;
+    ctx.fill();
+    ctx.shadowBlur=0;
+
+    for(let y=0; y<mazeHeight; y++){
+      for(let x=0; x<mazeWidth; x++){
+        if(x===mazeWidth-2 && y===mazeHeight-2){
+          let alpha=0.5 + 0.5 * Math.sin(pulse);
+          ctx.fillStyle=`rgba(50, 205, 50, ${alpha})`;
+          ctx.fillRect(x*blockSize,y*blockSize,blockSize,blockSize);
+          ctx.strokeStyle=`rgba(50, 205, 50, ${alpha * 0.6})`;
+          ctx.lineWidth=4;
+          ctx.strokeRect(x*blockSize+2,y*blockSize+2,blockSize-4,blockSize-4);
+        }else{
+          ctx.fillStyle = maze[y][x]==1 ? '#333' : '#eee';
+          ctx.fillRect(x*blockSize,y*blockSize,blockSize,blockSize);
+          if(maze[y][x]==1){
+            ctx.strokeStyle='rgba(0,0,0,0.4)';
+            ctx.lineWidth=1;
+            ctx.strokeRect(x*blockSize,y*blockSize,blockSize,blockSize);
+          }
+        }
+      }
+    }
+
+    pulse += 0.05;
+    if(pulse > Math.PI*2) pulse=0;
+
+    if((!player.moving) && (player.dx!==0 || player.dy!==0)){
+      let targetX = player.x + player.dx;
+      let targetY = player.y + player.dy;
+      if(maze[targetY] && maze[targetY][targetX]===0){
+        player.x=targetX;
+        player.y=targetY;
+      }
+      player.dx=0;
+      player.dy=0;
+    }
+
+    let cx = player.x*blockSize + blockSize/2;
+    let cy = player.y*blockSize + blockSize/2;
+    ctx.fillStyle = '#E63946';
+    ctx.shadowColor = 'rgba(0,0,0,0.3)';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, blockSize/3, 0, Math.PI*2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    if(player.x >= mazeWidth-2 && player.y >= mazeHeight-2){
+      messageDiv.style.visibility = 'visible';
+    }else{
+      messageDiv.style.visibility = 'hidden';
+    }
+
+    requestAnimationFrame(draw);
+  }
+  draw();
+
+  window.addEventListener('resize', () => {
+    resize();
+  });
+})();
+</script>
+</body>
+</html>
